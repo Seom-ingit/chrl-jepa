@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Local packaging & draft copy (keep out of public repo)
+pack_assets.ps1
+POST_CN_AND_EN.md
+
+# Generated verification outputs & logs
+demo_*.gif
+*.log
+.DS_Store
+Thumbs.db
