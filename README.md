@@ -177,19 +177,27 @@ release_chrl_jepa/
 ├── requirements.txt
 ├── chrl_v4_core.py                             # Standalone O(1)-VRAM reversible core
 ├── eval_demo.py                                # Arbitrary-seed OOD verifier + live GIF demo
+├── scripts/
+│   └── plot_new_benchmarks.py                  # Plots OGBench Stitch & DynaBARN benchmark figures
 ├── weights/
 │   ├── chrl_v4_jepa_ijepa_best.pt              # Discrete planner on frozen Meta I-JEPA (72K params)
 │   ├── chrl_v4_jepa_dinov2_s_best.pt           # Discrete planner on frozen DINOv2-small (58K params)
 │   ├── chrl_v4_cont_ijepa.pt                   # Continuous PointMaze planner on frozen I-JEPA (72K params)
-│   └── chrl_v4_franka3d_ijepa.pt               # 3D Franka Panda baffle planner on frozen I-JEPA (72K params)
-│   └── chrl_v4_size_extrap.pt                  # Size extrapolation planner on frozen DINOv2-small (58K params)
+│   ├── chrl_v4_franka3d_ijepa.pt               # 3D Franka Panda baffle planner on frozen I-JEPA (72K params)
+│   ├── chrl_v4_size_extrap.pt                  # Size extrapolation planner on frozen DINOv2-small (58K params)
+│   ├── chrl_v4_dynabarn_v2_best.pt             # DynaBARN Gazebo 11 dynamic navigation planner
+│   ├── antmaze_chrl_v4_medium_stitch.pt        # OGBench AntMaze Medium Stitch (100% SR, 52K high-level params)
+│   ├── antmaze_chrl_v4_large_stitch.pt         # OGBench AntMaze Large Stitch (90% SR, 52K high-level params)
+│   └── antmaze_chrl_v4_giant_stitch.pt         # OGBench AntMaze Giant Stitch (84% SR, 52K high-level params)
 └── assets/
     ├── stage1_rgb_and_wake_demo_ijepa.png
     ├── stage2_pareto_latency_vs_reach.png
     ├── stage2_jepa_cem_vs_chrl_v4.gif
     ├── stage3_continuous_pointmaze_ijepa.gif
     ├── franka3d_hero_ijepa.gif
-    └── size_extrap_curve.png
+    ├── size_extrap_curve.png
+    ├── ogbench_stitch_comparison.png
+    └── dynabarn_gazebo11_ab.png
 ```
 
 ## Honest Scope & Limitations
