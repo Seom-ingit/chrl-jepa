@@ -7,7 +7,7 @@
   <img src="assets/stage3_continuous_pointmaze_ijepa.gif" width="49%" alt="Continuous PointMaze on Frozen Meta I-JEPA" />
 </p>
 
-> **Weights-First, Arbitrary-Seed Reproducible Release**: All released checkpoints were trained with standard PyTorch `AdamW + Cosine` on a single RTX 4060 Laptop 8GB. You can pass **any** `--seed` to `eval_demo.py` to generate fresh unseen-texture RGB mazes with random dynamic obstacle drops and verify zero test-set leakage in ~2 minutes.
+> **Weights-First, Arbitrary-Seed Reproducible Release**: All released checkpoints were trained with `AdamW + cosine` on a single RTX 4060 Laptop 8GB. You can pass **any** `--seed` to `eval_demo.py` to generate fresh unseen-texture RGB mazes with random dynamic obstacle drops and verify zero test-set leakage in ~2 minutes.
 
 ## Why This Matters for JEPA World Models
 
@@ -23,7 +23,7 @@ JEPA-style world models (I-JEPA, DINO-WM, V-JEPA 2-AC) learn strong visual repre
 3. **Warm-Start Replanning in `R=4..16` Steps**: Reuses the prior converged latent state instead of replanning from zero, achieving **up to `100.0%` static OOD reach** and **`99.0%` dynamic warm-start reach at `R=8`** on frozen Meta **I-JEPA**.
 4. **Exact `O(1)` Backprop VRAM**: Custom reversible autograd (`ConvexHRLSegmentV4GradX`, verified gradient relative error `< 1e-7`) propagates exact gradients all the way through the `1×1` latent adapter.
 
-## Verified Benchmark Results (Standard PyTorch `AdamW + Cosine`, RTX 4060 Laptop 8GB)
+## Verified Benchmark Results (RTX 4060 Laptop 8GB)
 
 All evaluations use **unseen OOD visual themes** (desert terracotta & darksteel hex textures + inverted cast shadows) and **zero ground-truth wall masks** at test time.
 
@@ -87,7 +87,7 @@ PyBullet 7-DoF Franka Panda with 1:1 rigid-body collision boxes, arm self-occlus
 
 ### 5. Size & Horizon Extrapolation (Deep-Thinking Paradigm — Frozen `dinov2-small`, Disjoint Random DFS Mazes)
 
-When templates cannot be memorized, feedforward baselines memorize the training maps (`CE=0.005–0.007`) and collapse on unseen topologies and larger grids. Both models are **purely translation-equivariant** (zero `rr/cc` coordinate bias, zero GT wall mask) and trained **only on `16×16` random DFS mazes** (`N=400`, `600` steps, standard PyTorch `AdamW`).
+When templates cannot be memorized, feedforward baselines memorize the training maps (`CE=0.005–0.007`) and collapse on unseen topologies and larger grids. Both models are **purely translation-equivariant** (zero `rr/cc` coordinate bias, zero GT wall mask) and trained **only on `16×16` random DFS mazes** (`N=400`, `600` steps, `AdamW`).
 
 | Method | Params | Train CE | `16×16` OOD (`opt=19.3`) | `24×24` OOD (`2.25×`, `opt=28.5`) | `32×32` OOD (`4.0×`, `opt=42.7`) |
 |---|---:|---:|---:|---:|---:|
@@ -103,6 +103,42 @@ When templates cannot be memorized, feedforward baselines memorize the training 
 
 <p align="center">
   <img src="assets/size_extrap_curve.png" width="90%" alt="Size and Horizon Extrapolation Curve" />
+</p>
+
+### 6. OGBench Long-Horizon Stitching (`PointMaze-Stitch` & MuJoCo `AntMaze-Stitch`)
+
+A **51,950-parameter** `cHRL-V4` spatial wavefront core with **zero ground-truth wall masks** (building an empirical 2D spatial graph strictly from offline `(x, y)` transitions). On `AntMaze-stitch` (MuJoCo 8-DoF quadruped), `cHRL-V4` pairs with a ~140K-parameter translation-invariant directional torque controller trained strictly via offline BC (zero hand-coded gait).
+
+| Benchmark | Stage (`Grid`) | Official Best Baseline | Other Official Baselines | `cHRL-V4` Zero-Shot (`m→l/g`) | **`cHRL-V4` Trained** |
+|---|---|---|---|---:|---:|
+| **`PointMaze-Stitch`** | `Medium (24×24)` | `QRL 80%` | `HIQL 74, GCIVL 70, GCBC 23` | — | **`100.0%`** (`R=32`) |
+| **`PointMaze-Stitch`** | `Large (32×32)` | `QRL 84%` | `GCIQL 31, HIQL 13, GCIVL 12` | **`88.0%`** (`R=64`, beats QRL) | **`100.0%`** (`R=48`) |
+| **`PointMaze-Stitch`** | `Giant (40×40)` | `QRL 50%` | `HIQL/GCBC/GCIVL/GCIQL/CRL = 0%` | **`58.0%`** (`R=64`, beats QRL) | **`100.0%`** (`R=80`) |
+| **`AntMaze-Stitch`** | `Medium (24×24)` | `HIQL 94%` | `QRL 59, CRL 53, GCBC 45` | — | **`100.0%`** (`R=32`, v2) |
+| **`AntMaze-Stitch`** | `Large (32×32)` | `HIQL 67%` | `QRL 18, GCIVL 18, CRL 11` | **`78.0%`** (`R=64`, **`+11pp`** vs HIQL) | **`82.0%`** (`R=48`, v2) |
+| **`AntMaze-Stitch`** | `Giant (40×40)` | `HIQL 2%` | `QRL/GCBC/GCIVL/GCIQL/CRL = 0%` | **`54.0%`** (`R=80`, **`27×`** HIQL) | **`84.0%`** (`R=64/80`, Med warm-FT, **`42×`** HIQL) |
+
+*(Protocol note: Official baselines are domain-agnostic vector-state GCRL models from OGBench Table 8.1 at 8 seeds × 50 rollouts/goal. Our runs represent **structured offline spatial planning**—leveraging an empirical 2D `(x, y)` spatial graph built strictly from offline transitions with zero GT walls and zero online rollouts—at 1 seed × 5 tasks × 10 rollouts/goal under unified `cw=0.6, lookahead=0` (`100.0% / 82.0% / 84.0%`, **3-stage avg `88.7%`** vs trained `HIQL 54.3%`). A single `Medium`-trained 51.9K checkpoint also transfers zero-shot at `78.0%` (`Large`) / `54.0%` (`Giant`); warm-starting `Giant` from `Medium` (`1000` steps, `lr=3e-4`, `K ∈ [36, 56]`, 26 min on RTX 4060) jumps `Giant` to **`84.0%`** at both `R=64` and `R=80` (`[90,90,60,80,100]`).)*
+
+<p align="center">
+  <img src="assets/ogbench_stitch_comparison.png" width="96%" alt="OGBench PointMaze and AntMaze Stitch Comparison" />
+</p>
+
+### 7. Real-Physics ROS 2 Humble + Gazebo 11 DynaBARN (60-World Paired A/B, `V_max = 2.0 m/s`)
+
+Full rigid-body Clearpath Jackal closed-loop navigation at **20 Hz** (`Warm@8`, `V_max = 2.0 m/s` full throttle, identical differential-drive controller across both groups) across **60 dynamic obstacle worlds** (`20 Easy / 20 Medium / 20 Hard`, 200 natively compiled Gazebo 11 `libobs_*.so` plugins, `0` plugin errors). Official BARN score: $s_i = \mathbb{I}_{\text{succ}} \cdot \text{OT}_i / \text{clip}(\text{AT}_i,\, 2\text{OT}_i,\, 8\text{OT}_i)$ (theoretical ceiling **`0.5000`**; ICRA 2026 DynaBARN leaderboard #1 scored `0.1236`).
+
+| Tier (20 Worlds Each) | Group A: 3-Ch Static Zero-Shot (`51.9K`) | Group B: 4-Ch Velocity-Aware LiDAR (`52.1K`) | Collision Rate (A → B) | Official BARN Score (A → B) |
+|---|---:|---:|---:|---:|
+| **Easy** (`world_00..19`) | `11/20` (`55.0%`) | **`15/20` (`75.0%`, `+20.0pp`)** | `45.0% → 20.0%` | `0.2750 → 0.3443` |
+| **Medium** (`world_20..39`) | `6/20` (`30.0%`) | **`10/20` (`50.0%`, `+20.0pp`)** | `70.0% → 35.0%` | `0.1500 → 0.2500` |
+| **Hard** (`world_40..59`) | `14/20` (`70.0%`) | **`18/20` (`90.0%`, `+20.0pp`)** | **`30.0% → 0.0%`** | **`0.3500 → 0.4441`** |
+| **TOTAL (60 Worlds)** | `31/60` (`51.7%`) | **`43/60` (`71.7%`, `+20.0pp`)** | **`48.3% → 18.3%`** | **`0.2583 → 0.3462` (`2.80×` #1)** |
+
+*(Protocol note: Because official precompiled DynaBARN `.so` binaries target Ubuntu 18.04 / Gazebo 9, the 60 worlds were regenerated natively for Ubuntu 22.04 + Gazebo 11 using the official DynaBARN polynomial generator matching the 3-tier Easy/Medium/Hard parameter distributions. In Group B, 4 of the 17 failures are `t ≤ 0.28s` spawn-moment collisions before the first `/cmd_vel` (`43/56 = 76.8%` on valid starts), 6 are OOD rear-goal timeouts, and only `7/60` are mid-corridor collisions—with **`0/20` collisions on Hard**.)*
+
+<p align="center">
+  <img src="assets/dynabarn_gazebo11_ab.png" width="96%" alt="ROS 2 Humble Gazebo 11 DynaBARN 60-World Paired A/B" />
 </p>
 
 ## Quick Start: 1-Command Arbitrary-Seed Verification

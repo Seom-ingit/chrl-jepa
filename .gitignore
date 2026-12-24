@@ -9,6 +9,7 @@ venv/
 # Local packaging & draft copy (keep out of public repo)
 pack_assets.ps1
 POST_CN_AND_EN.md
+X_POST_AND_ENDORSEMENT.md
 
 # Generated verification outputs & logs
 demo_*.gif
