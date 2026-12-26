@@ -1,6 +1,6 @@
 # cHRL-V4 for JEPA: Real-Time Warm-Start Latent Planning (~58K–72K Params)
 
-**A ~58K–72K-parameter reversible looped latent planner that plugs directly on top of frozen visual JEPA / DINOv2 patch tokens—cutting dynamic replanning latency by `11×–52×` vs. CEM while running in `O(1)` backprop VRAM (`283–466 MiB`) on a single RTX 4060 Laptop 8GB with zero ground-truth obstacle masks.**
+**A ~58K–72K-parameter reversible looped latent planner that plugs directly on top of frozen visual JEPA / DINOv2 patch tokens—cutting dynamic replanning latency by `11×–52×` vs. CEM while training in `O(1)` planner-only incremental backprop VRAM (`283–466 MiB`, excluding frozen encoder weights) on a single RTX 4060 Laptop 8GB with zero ground-truth obstacle masks.**
 
 <p align="center">
   <img src="assets/stage2_jepa_cem_vs_chrl_v4.gif" width="49%" alt="Discrete JEPA CEM vs cHRL-V4 Warm-Start" />
@@ -20,8 +20,8 @@ JEPA-style world models (I-JEPA, DINO-WM, V-JEPA 2-AC) learn strong visual repre
 
 1. **Zero GT Obstacle Mask**: Consumes only frozen `16×16×D` RGB patch tokens (`facebook/ijepa_vith14_1k` or `facebook/dinov2-small`) + fixed 2D coordinates.
 2. **Latent Exogenous Wake**: When a new obstacle drops into the scene, per-patch cosine shift ($1 - \cos(s_t, s_{t-1}) > 0.12$) selectively wakes the slow field $z_{\text{slow}}$ around the disturbance (`44.7×` wake-vs-background contrast) without resetting unaffected regions.
-3. **Warm-Start Replanning in `R=4..16` Steps**: Reuses the prior converged latent state instead of replanning from zero, achieving **up to `100.0%` static OOD reach** and **`99.0%` dynamic warm-start reach at `R=8`** on frozen Meta **I-JEPA**.
-4. **Exact `O(1)` Backprop VRAM**: Custom reversible autograd (`ConvexHRLSegmentV4GradX`, verified gradient relative error `< 1e-7`) propagates exact gradients all the way through the `1×1` latent adapter.
+3. **Warm-Start Replanning at `1/4` Compute (`R=8` vs. `Cold@32`)**: Reuses the prior converged latent state instead of replanning from zero—approaching the `~100%` full-horizon cold-start ceiling (`Cold@32`, `>200 ms`) with **`99.0%` dynamic reach at `R=8` (`53.1 ms`)** vs. `27.5%` for `Cold@8` under the same real-time latency budget on frozen Meta **I-JEPA**.
+4. **Exact `O(1)` Planner Backprop VRAM**: Custom reversible autograd (`ConvexHRLSegmentV4GradX`, verified gradient relative error `< 1e-7`) propagates exact gradients all the way through the `1×1` latent adapter.
 
 ## Verified Benchmark Results (RTX 4060 Laptop 8GB)
 
@@ -29,10 +29,12 @@ All evaluations use **unseen OOD visual themes** (desert terracotta & darksteel 
 
 ### 1. Dual Frozen Visual Encoders (Stage 1 — 200 OOD Dynamic Episodes)
 
-| Frozen Encoder | Trainable Params | Peak VRAM | Gate-0 Grad Err | Static OOD (`R=16` / `R=32`) | Dyn F1 Warm@4 (vs Cold) | Dyn F1 Warm@8 (vs Cold) | Dyn F2 Warm@8 | B=1 Plan Warm@8 (E2E) |
+| Frozen Encoder | Trainable Params | Planner Peak VRAM* | Gate-0 Grad Err | Static OOD (`R=16` / `R=32`) | Dyn F1 Warm@4 (vs Cold@4) | Dyn F1 Warm@8 (vs Cold@8) | Dyn F2 Warm@8 | B=1 Plan Warm@8 (E2E) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `facebook/dinov2-small` (`D=384`) | 58,000 | 283.0 MiB | `8.68e-08` | 76.5% / 92.5% | **72.5%** (vs 2.5%) | **82.5%** (vs 9.5%) | 76.5% | `47.0 ms` (`67.7 ms` / 14.8 Hz) |
 | **Meta `facebook/ijepa_vith14_1k` (`D=1280`)** | **72,336** | **465.8 MiB** | `9.22e-08` | **100.0% / 100.0%** (0.0% Coll) | **93.5%** (vs 7.0%) | **99.0%** (vs 27.5%) | **94.0%** | `53.1 ms` (`102.6 ms` / 9.7 Hz) |
+
+*\*Accounting & Compute Note: `Planner Peak VRAM` measures **planner-only incremental training VRAM** after frozen patch tokens are extracted and the visual backbone is offloaded to CPU (keeping `facebook/ijepa_vith14_1k` FP16 resident for end-to-end inference adds `~1.3 GiB`). For `Warm@8 (99.0%) vs. Cold@8 (27.5%)`, note that `Cold@32` already reaches `100.0%`—the warm-start advantage is approaching the full-horizon ceiling at **`1/4` of the replanning compute** (`~53 ms` vs. `>200 ms`) under a fixed real-time latency budget.*
 
 <p align="center">
   <img src="assets/stage1_rgb_and_wake_demo_ijepa.png" width="96%" alt="Stage 1 I-JEPA RGB OOD and Latent Wake Demo" />
@@ -118,7 +120,7 @@ A **51,950-parameter** `cHRL-V4` spatial wavefront core with **zero ground-truth
 | **`AntMaze-Stitch`** | `Large (32×32)` | `HIQL 67%` | `QRL 18, GCIVL 18, CRL 11` | **`78.0%`** (`R=64`, **`+11pp`** vs HIQL) | **`82.0%`** (`R=48`, v2) |
 | **`AntMaze-Stitch`** | `Giant (40×40)` | `HIQL 2%` | `QRL/GCBC/GCIVL/GCIQL/CRL = 0%` | **`54.0%`** (`R=80`, **`27×`** HIQL) | **`84.0%`** (`R=64/80`, Med warm-FT, **`42×`** HIQL) |
 
-*(Protocol note: Official baselines are domain-agnostic vector-state GCRL models from OGBench Table 8.1 at 8 seeds × 50 rollouts/goal. Our runs represent **structured offline spatial planning**—leveraging an empirical 2D `(x, y)` spatial graph built strictly from offline transitions with zero GT walls and zero online rollouts—at 1 seed × 5 tasks × 10 rollouts/goal under unified `cw=0.6, lookahead=0` (`100.0% / 82.0% / 84.0%`, **3-stage avg `88.7%`** vs trained `HIQL 54.3%`). A single `Medium`-trained 51.9K checkpoint also transfers zero-shot at `78.0%` (`Large`) / `54.0%` (`Giant`); warm-starting `Giant` from `Medium` (`1000` steps, `lr=3e-4`, `K ∈ [36, 56]`, 26 min on RTX 4060) jumps `Giant` to **`84.0%`** at both `R=64` and `R=80` (`[90,90,60,80,100]`).)*
+*(Protocol & Graph-Search Comparison Note: Official baselines in the table are domain-agnostic model-free GCRL methods from OGBench Table 8.1 (8 seeds × 50 rollouts/goal), whereas our runs use **structured offline spatial planning**—an empirical 2D `(x, y)` spatial grid built strictly from offline transitions with zero GT walls and zero online rollouts—evaluated at 1 seed × 5 tasks × 10 rollouts/goal under unified `cw=0.6, lookahead=0` (`100.0% / 82.0% / 84.0%`, 3-stage avg `88.7%`). For a fairer comparison against test-time graph-search / offline graph-stitching methods, **GAS** (Baek et al., ICML 2025) achieves **`88.3%`** (`86.2 ± 3.6%` in the unified-hyperparameter **TTGS** [arXiv:2510.07257] reproduction) on `antmaze-giant-stitch`—so our `84.0%` does **not** surpass GAS. The key distinction is architectural: GAS/TTGS construct an explicit offline trajectory graph (e.g., ~1,966 clustered states) and run Dijkstra shortest-path lookup on a fixed maze topology, whereas `cHRL-V4` is a 52K weight-shared continuous neural field that stores no trajectory graph, enabling same-weight zero-shot `Medium → Large` transfer (`78.0%`) and dynamic warm-start replanning.)*
 
 <p align="center">
   <img src="assets/ogbench_stitch_comparison.png" width="96%" alt="OGBench PointMaze and AntMaze Stitch Comparison" />
@@ -135,7 +137,7 @@ Full rigid-body Clearpath Jackal closed-loop navigation at **20 Hz** (`Warm@8`, 
 | **Hard** (`world_40..59`) | `14/20` (`70.0%`) | **`18/20` (`90.0%`, `+20.0pp`)** | **`30.0% → 0.0%`** | **`0.3500 → 0.4441`** |
 | **TOTAL (60 Worlds)** | `31/60` (`51.7%`) | **`43/60` (`71.7%`, `+20.0pp`)** | **`48.3% → 18.3%`** | **`0.2583 → 0.3462` (`2.80×` #1)** |
 
-*(Protocol note: Because official precompiled DynaBARN `.so` binaries target Ubuntu 18.04 / Gazebo 9, the 60 worlds were regenerated natively for Ubuntu 22.04 + Gazebo 11 using the official DynaBARN polynomial generator matching the 3-tier Easy/Medium/Hard parameter distributions. In Group B, 4 of the 17 failures are `t ≤ 0.28s` spawn-moment collisions before the first `/cmd_vel` (`43/56 = 76.8%` on valid starts), 6 are OOD rear-goal timeouts, and only `7/60` are mid-corridor collisions—with **`0/20` collisions on Hard**.)*
+*(Protocol & Tier-Inversion Note: Because official precompiled DynaBARN `.so` binaries target Ubuntu 18.04 / Gazebo 9, the 60 worlds were regenerated natively for Ubuntu 22.04 + Gazebo 11 using the official DynaBARN polynomial generator matching the 3-tier Easy/Medium/Hard parameter distributions. Why is `Hard (90.0%)` higher than `Easy (75.0%)` and `Medium (50.0%)`? Our differential-drive controller intentionally runs near full `V_max = 2.0 m/s` throttle (`v = V_max * max(0, cos(heading_err))`) with only a tight last-moment braking clamp (`min_range < 0.55 m → 0.32 m`), leaving minimal inertia margin. Consequently, open-corridor Easy/Medium worlds suffer high-speed braking overshoots (plus 4 `t ≤ 0.28s` spawn-moment collisions before the first `/cmd_vel`, giving `43/56 = 76.8%` on valid starts), whereas dense Hard corridors force continuous large-angle evasion that naturally slows the robot into a safer dynamic regime. We also plan to audit and release the raw per-world Gazebo logs to rule out any environment or tier-indexing artifacts.)*
 
 <p align="center">
   <img src="assets/dynabarn_gazebo11_ab.png" width="96%" alt="ROS 2 Humble Gazebo 11 DynaBARN 60-World Paired A/B" />
@@ -207,6 +209,10 @@ To keep expectations grounded:
 - **Spatial Topology vs. Non-Spatial Dexterous Control**: Because `cHRL-V4` operates on 2D spatial patch grids (`16×16`), it excels at visual navigation, mobile manipulation routing, and spatial obstacle avoidance. Extending it to non-spatial high-DoF contact manipulation (e.g., dexterous in-hand reorientation) requires adapting the latent graph topology beyond 2D grids.
 - **Open-Loop Continuous CEM Caveat**: In Stage 3, `Gaussian CEM-Std` runs open-loop shooting (`H=32`) over narrow continuous corridors, where compounding velocity drift causes low open-loop reach (`2%–4%`); closed-loop receding-horizon CEM-MPC would achieve higher reach at `3×–5×` higher latency (`~1.5–2.5 s/frame`).
 - **Training Recipe Release Schedule**: This release focuses on reproducible inference, weights, architecture, and arbitrary-seed OOD evaluation. Full training scripts and optimization studies will be released alongside the accompanying technical report.
+
+## Acknowledgments
+
+Special thanks to **HowardZhangdqs** (Zhihu) for a sharp, thorough technical review that directly improved the rigor of this repository—specifically clarifying the `Warm@8 vs. Cold@32` (`1/4` compute) framing, explicitly adding `GAS` (ICML 2025) and `TTGS` comparisons for OGBench, distinguishing planner-only incremental VRAM from full end-to-end encoder VRAM, and documenting the controller-speed coupling behind the DynaBARN tier inversion.
 
 ## License
 
